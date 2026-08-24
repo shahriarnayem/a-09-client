@@ -1,14 +1,7 @@
 import {
-  AlertTriangle,
-  BookOpen,
-  Clock,
-  DollarSign,
-  Languages,
+  CalendarDays,
+  Edit3,
   LoaderCircle,
-  Pencil,
-  Plus,
-  Save,
-  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -18,21 +11,39 @@ import {
   useEffect,
   useState,
 } from 'react';
-import { Link } from 'react-router';
-import AuthContext from '../../contexts/AuthContext';
 import API_BASE_URL from '../../config/api';
+import AuthContext from '../../contexts/AuthContext';
 
-const initialEditForm = {
+const subjects = [
+  'Mathematics',
+  'Physics',
+  'Chemistry',
+  'Biology',
+  'English',
+  'Computer Science',
+];
+
+const teachingModes = [
+  'Online',
+  'Offline',
+  'Both',
+];
+
+const initialFormData = {
   name: '',
   image: '',
-  language: '',
-  price: '',
-  review: '',
-  availableSlots: '',
-  description: '',
+  subject: '',
+  availableDays: '',
+  availableTimeSlot: '',
+  hourlyFee: '',
+  totalSlot: '',
+  sessionStartDate: '',
+  institutionExperience: '',
+  location: '',
+  teachingMode: '',
 };
 
-const requestAccessToken = async (user) => {
+async function getAccessToken(user) {
   const response = await fetch(
     `${API_BASE_URL}/api/auth/token`,
     {
@@ -47,113 +58,109 @@ const requestAccessToken = async (user) => {
     }
   );
 
-  const data = await response.json();
+  const responseData = await response.json();
 
-  if (!response.ok || !data.accessToken) {
+  if (!response.ok || !responseData.accessToken) {
     throw new Error(
-      data.message ||
-        'Your session could not be confirmed.'
+      responseData.message ||
+        'Your account could not be verified.'
     );
   }
 
-  return data.accessToken;
-};
+  return responseData.accessToken;
+}
 
-const MyTutorsSkeleton = () => (
-  <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-    {Array.from({ length: 3 }).map((_, index) => (
-      <div
-        key={index}
-        className="overflow-hidden rounded-3xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
-      >
-        <div className="aspect-[4/3] animate-pulse bg-slate-200 dark:bg-slate-800" />
+function getTutorFormData(tutor) {
+  const availableDays = Array.isArray(
+    tutor.availableDays
+  )
+    ? tutor.availableDays.join(', ')
+    : tutor.availableDays || '';
 
-        <div className="space-y-4 p-6">
-          <div className="h-6 w-2/3 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
-          <div className="h-4 w-1/3 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
-          <div className="h-4 w-full animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
-          <div className="h-11 animate-pulse rounded-full bg-slate-200 dark:bg-slate-800" />
-        </div>
-      </div>
-    ))}
-  </div>
-);
+  return {
+    name: tutor.name || '',
+    image: tutor.image || '',
+    subject:
+      tutor.subject ||
+      tutor.category ||
+      tutor.language ||
+      '',
+    availableDays,
+    availableTimeSlot:
+      tutor.availableTimeSlot || '',
+    hourlyFee: String(
+      tutor.hourlyFee ?? tutor.price ?? ''
+    ),
+    totalSlot: String(
+      tutor.totalSlot ??
+        tutor.availableSlots ??
+        ''
+    ),
+    sessionStartDate:
+      tutor.sessionStartDate || '',
+    institutionExperience:
+      tutor.institutionExperience ||
+      tutor.description ||
+      '',
+    location: tutor.location || '',
+    teachingMode:
+      tutor.teachingMode || '',
+  };
+}
 
-const MyTutors = () => {
+function formatDate(dateValue) {
+  if (!dateValue) return 'Not selected';
+
+  const date = new Date(
+    `${dateValue}T00:00:00`
+  );
+
+  if (Number.isNaN(date.getTime())) {
+    return dateValue;
+  }
+
+  return new Intl.DateTimeFormat('en-US', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(date);
+}
+
+function MyTutors() {
   const { user } = useContext(AuthContext);
 
   const [tutors, setTutors] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [pageError, setPageError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [loading, setLoading] =
+    useState(true);
+  const [saving, setSaving] =
+    useState(false);
+  const [deleting, setDeleting] =
+    useState(false);
 
   const [editingTutor, setEditingTutor] =
     useState(null);
-  const [editForm, setEditForm] =
-    useState(initialEditForm);
-  const [editError, setEditError] = useState('');
-  const [saving, setSaving] = useState(false);
-
   const [deletingTutor, setDeletingTutor] =
     useState(null);
-  const [deleteError, setDeleteError] =
+
+  const [formData, setFormData] =
+    useState(initialFormData);
+
+  const [pageError, setPageError] =
     useState('');
-  const [deleting, setDeleting] = useState(false);
+  const [modalError, setModalError] =
+    useState('');
+  const [successMessage, setSuccessMessage] =
+    useState('');
+
+  const inputClassName =
+    'mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-100 dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:border-emerald-400 dark:focus:ring-emerald-950';
 
   useEffect(() => {
     document.title = 'My Tutors | MediQueue';
   }, []);
 
-  const loadMyTutors = useCallback(async () => {
-    if (!user?.uid) {
-      return;
-    }
-
-    setLoading(true);
-    setPageError('');
-
-    try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/tutors?sort=latest`
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data.message ||
-            'Your tutors could not be loaded.'
-        );
-      }
-
-      const allTutors = Array.isArray(data.tutors)
-        ? data.tutors
-        : [];
-
-      setTutors(
-        allTutors.filter(
-          (tutor) => tutor.ownerUid === user.uid
-        )
-      );
-    } catch (error) {
-      setPageError(
-        error.message ||
-          'Your tutors could not be loaded.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [user]);
-
   useEffect(() => {
-    loadMyTutors();
-  }, [loadMyTutors]);
-
-  useEffect(() => {
-    const modalIsOpen =
-      editingTutor || deletingTutor;
-
-    if (!modalIsOpen) {
+    if (!editingTutor && !deletingTutor) {
       return undefined;
     }
 
@@ -162,224 +169,266 @@ const MyTutors = () => {
 
     document.body.style.overflow = 'hidden';
 
-    const handleEscape = (event) => {
-      if (event.key !== 'Escape') {
-        return;
-      }
-
-      if (!saving) {
-        setEditingTutor(null);
-      }
-
-      if (!deleting) {
-        setDeletingTutor(null);
-      }
-    };
-
-    window.addEventListener(
-      'keydown',
-      handleEscape
-    );
-
     return () => {
       document.body.style.overflow =
         previousOverflow;
-
-      window.removeEventListener(
-        'keydown',
-        handleEscape
-      );
     };
-  }, [
-    editingTutor,
-    deletingTutor,
-    saving,
-    deleting,
-  ]);
+  }, [editingTutor, deletingTutor]);
 
-  const openEditModal = (tutor) => {
-    setNotice('');
-    setEditError('');
+  const loadTutors = useCallback(
+    async (signal) => {
+      if (!user?.uid) {
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
+      setPageError('');
+
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/api/tutors?sort=latest`,
+          { signal }
+        );
+
+        const responseData =
+          await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            responseData.message ||
+              'Your tutors could not be loaded.'
+          );
+        }
+
+        const ownedTutors = (
+          responseData.tutors || []
+        ).filter(
+          (tutor) =>
+            tutor.ownerUid === user.uid
+        );
+
+        setTutors(ownedTutors);
+      } catch (error) {
+        if (error.name === 'AbortError') {
+          return;
+        }
+
+        setTutors([]);
+        setPageError(
+          error.message ||
+            'Something went wrong while loading your tutors.'
+        );
+      } finally {
+        if (!signal.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    [user?.uid]
+  );
+
+  useEffect(() => {
+    const controller =
+      new AbortController();
+
+    loadTutors(controller.signal);
+
+    return () => controller.abort();
+  }, [loadTutors]);
+
+  const handleOpenEdit = (tutor) => {
     setEditingTutor(tutor);
-
-    setEditForm({
-      name: tutor.name || '',
-      image: tutor.image || '',
-      language: tutor.language || '',
-      price: String(tutor.price ?? ''),
-      review: String(tutor.review ?? ''),
-      availableSlots: String(
-        tutor.availableSlots ?? ''
-      ),
-      description: tutor.description || '',
-    });
+    setFormData(getTutorFormData(tutor));
+    setModalError('');
+    setSuccessMessage('');
   };
 
-  const closeEditModal = () => {
-    if (saving) {
-      return;
-    }
+  const handleCloseEdit = () => {
+    if (saving) return;
 
     setEditingTutor(null);
-    setEditForm(initialEditForm);
-    setEditError('');
+    setFormData(initialFormData);
+    setModalError('');
   };
 
-  const handleEditChange = (event) => {
+  const handleInputChange = (event) => {
     const { name, value } = event.target;
 
-    setEditForm((currentForm) => ({
-      ...currentForm,
+    setFormData((currentData) => ({
+      ...currentData,
       [name]: value,
     }));
 
-    setEditError('');
+    setModalError('');
   };
 
-  const handleUpdate = async (event) => {
+  const handleUpdateTutor = async (event) => {
     event.preventDefault();
 
-    if (!editingTutor || !user) {
-      return;
-    }
+    if (!editingTutor || !user) return;
 
-    const price = Number(editForm.price);
-    const review = Number(editForm.review);
-    const availableSlots = Number(
-      editForm.availableSlots
+    const hourlyFee = Number(
+      formData.hourlyFee
+    );
+    const totalSlot = Number(
+      formData.totalSlot
     );
 
-    if (!Number.isFinite(price) || price <= 0) {
-      setEditError(
-        'Please enter a valid session price.'
+    if (
+      !Number.isFinite(hourlyFee) ||
+      hourlyFee <= 0
+    ) {
+      setModalError(
+        'Please enter a valid hourly fee.'
       );
       return;
     }
 
     if (
-      !Number.isFinite(review) ||
-      review < 0 ||
-      review > 5
+      !Number.isInteger(totalSlot) ||
+      totalSlot < 0
     ) {
-      setEditError(
-        'The rating must be between 0 and 5.'
-      );
-      return;
-    }
-
-    if (
-      !Number.isInteger(availableSlots) ||
-      availableSlots < 0
-    ) {
-      setEditError(
-        'Available sessions must be a whole number.'
+      setModalError(
+        'Total slots cannot be lower than zero.'
       );
       return;
     }
 
     setSaving(true);
-    setEditError('');
+    setModalError('');
 
     try {
       const accessToken =
-        await requestAccessToken(user);
+        await getAccessToken(user);
+
+      const updatedInformation = {
+        name: formData.name.trim(),
+        image: formData.image.trim(),
+
+        subject: formData.subject,
+        category: formData.subject,
+        language: formData.subject,
+
+        availableDays:
+          formData.availableDays.trim(),
+        availableTimeSlot:
+          formData.availableTimeSlot.trim(),
+
+        hourlyFee,
+        price: hourlyFee,
+
+        totalSlot,
+        availableSlots: totalSlot,
+
+        sessionStartDate:
+          formData.sessionStartDate,
+
+        institutionExperience:
+          formData.institutionExperience.trim(),
+        description:
+          formData.institutionExperience.trim(),
+
+        location: formData.location.trim(),
+        teachingMode: formData.teachingMode,
+      };
 
       const response = await fetch(
         `${API_BASE_URL}/api/tutors/${editingTutor._id}`,
         {
           method: 'PATCH',
           headers: {
+            Authorization:
+              `Bearer ${accessToken}`,
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${accessToken}`,
           },
-          body: JSON.stringify({
-            name: editForm.name.trim(),
-            image: editForm.image.trim(),
-            language: editForm.language.trim(),
-            price,
-            review,
-            availableSlots,
-            description:
-              editForm.description.trim(),
-          }),
+          body: JSON.stringify(
+            updatedInformation
+          ),
         }
       );
 
-      const data = await response.json();
+      const responseData =
+        await response.json();
 
       if (!response.ok) {
         throw new Error(
-          data.message ||
+          responseData.message ||
             'The tutor could not be updated.'
         );
       }
 
+      const updatedTutor =
+        responseData.tutor || {
+          ...editingTutor,
+          ...updatedInformation,
+        };
+
       setTutors((currentTutors) =>
         currentTutors.map((tutor) =>
           tutor._id === editingTutor._id
-            ? data.tutor
+            ? updatedTutor
             : tutor
         )
       );
 
-      setNotice(
-        `${data.tutor.name} has been updated successfully.`
+      setSuccessMessage(
+        responseData.message ||
+          'The tutor has been updated successfully.'
       );
 
       setEditingTutor(null);
-      setEditForm(initialEditForm);
+      setFormData(initialFormData);
     } catch (error) {
-      setEditError(
+      setModalError(
         error.message ||
-          'The tutor could not be updated.'
+          'Something went wrong while updating the tutor.'
       );
     } finally {
       setSaving(false);
     }
   };
 
-  const openDeleteModal = (tutor) => {
-    setNotice('');
-    setDeleteError('');
+  const handleOpenDelete = (tutor) => {
     setDeletingTutor(tutor);
+    setModalError('');
+    setSuccessMessage('');
   };
 
-  const closeDeleteModal = () => {
-    if (deleting) {
-      return;
-    }
+  const handleCloseDelete = () => {
+    if (deleting) return;
 
     setDeletingTutor(null);
-    setDeleteError('');
+    setModalError('');
   };
 
-  const handleDelete = async () => {
-    if (!deletingTutor || !user) {
-      return;
-    }
+  const handleDeleteTutor = async () => {
+    if (!deletingTutor || !user) return;
 
     setDeleting(true);
-    setDeleteError('');
+    setModalError('');
 
     try {
       const accessToken =
-        await requestAccessToken(user);
+        await getAccessToken(user);
 
       const response = await fetch(
         `${API_BASE_URL}/api/tutors/${deletingTutor._id}`,
         {
           method: 'DELETE',
           headers: {
-            Authorization: `Bearer ${accessToken}`,
+            Authorization:
+              `Bearer ${accessToken}`,
           },
         }
       );
 
-      const data = await response.json();
+      const responseData =
+        await response.json();
 
       if (!response.ok) {
         throw new Error(
-          data.message ||
+          responseData.message ||
             'The tutor could not be deleted.'
         );
       }
@@ -391,15 +440,16 @@ const MyTutors = () => {
         )
       );
 
-      setNotice(
-        `${deletingTutor.name} has been deleted.`
+      setSuccessMessage(
+        responseData.message ||
+          'The tutor has been deleted successfully.'
       );
 
       setDeletingTutor(null);
     } catch (error) {
-      setDeleteError(
+      setModalError(
         error.message ||
-          'The tutor could not be deleted.'
+          'Something went wrong while deleting the tutor.'
       );
     } finally {
       setDeleting(false);
@@ -407,478 +457,547 @@ const MyTutors = () => {
   };
 
   return (
-    <main className="min-h-screen bg-slate-50 py-12 dark:bg-slate-950">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col gap-6 border-b border-slate-200 pb-10 sm:flex-row sm:items-end sm:justify-between dark:border-slate-800">
-          <div className="max-w-3xl">
-            <span className="inline-flex items-center gap-2 rounded-full bg-emerald-100 px-4 py-2 text-sm font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400">
-              <BookOpen size={17} />
-              Your tutor collection
-            </span>
+    <main className="min-h-screen bg-slate-50 px-4 py-12 dark:bg-slate-950 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-7xl">
+        <div className="mb-8">
+          <p className="mb-3 text-sm font-semibold uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-400">
+            Tutor management
+          </p>
 
-            <h1 className="mt-6 text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl dark:text-white">
-              Manage your tutors
-            </h1>
+          <h1 className="text-3xl font-bold text-slate-950 dark:text-white sm:text-4xl">
+            My tutors
+          </h1>
 
-            <p className="mt-4 text-lg leading-8 text-slate-600 dark:text-slate-300">
-              Keep profiles current, update
-              availability, or remove tutors you no
-              longer need.
-            </p>
-          </div>
-
-          <Link
-            to="/add-tutor"
-            className="inline-flex items-center justify-center gap-2 rounded-full bg-emerald-600 px-6 py-3 font-semibold text-white transition hover:bg-emerald-700"
-          >
-            <Plus size={19} />
-            Add tutor
-          </Link>
+          <p className="mt-4 max-w-2xl leading-7 text-slate-600 dark:text-slate-300">
+            Review, update, or remove the tutor
+            profiles you have added.
+          </p>
         </div>
 
-        {notice && (
+        {successMessage && (
           <div
             role="status"
-            className="mt-8 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm font-medium text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/20 dark:text-emerald-300"
+            className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
           >
-            {notice}
+            {successMessage}
           </div>
         )}
 
-        <section className="pt-10">
-          <div className="mb-7 flex items-end justify-between gap-4">
-            <div>
-              <p className="text-sm font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                Your profiles
-              </p>
+        {loading && (
+          <div className="flex min-h-64 flex-col items-center justify-center gap-3">
+            <LoaderCircle
+              size={34}
+              className="animate-spin text-emerald-700 dark:text-emerald-400"
+            />
 
-              <h2 className="mt-2 text-3xl font-bold text-slate-900 dark:text-white">
-                Added tutors
-              </h2>
-            </div>
-
-            {!loading && !pageError && (
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                {tutors.length}{' '}
-                {tutors.length === 1
-                  ? 'tutor'
-                  : 'tutors'}
-              </p>
-            )}
+            <p className="text-slate-600 dark:text-slate-300">
+              Loading your tutors...
+            </p>
           </div>
+        )}
 
-          {loading && <MyTutorsSkeleton />}
+        {!loading && pageError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+          >
+            {pageError}
+          </div>
+        )}
 
-          {!loading && pageError && (
-            <div className="rounded-3xl border border-rose-200 bg-rose-50 px-6 py-14 text-center dark:border-rose-900/50 dark:bg-rose-950/20">
-              <h3 className="text-xl font-bold text-slate-900 dark:text-white">
-                We could not load your tutors
-              </h3>
+        {!loading &&
+          !pageError &&
+          tutors.length === 0 && (
+            <div className="rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center dark:border-slate-700 dark:bg-slate-900">
+              <h2 className="text-xl font-bold text-slate-950 dark:text-white">
+                No tutors added yet
+              </h2>
 
               <p className="mt-3 text-slate-600 dark:text-slate-300">
-                {pageError}
+                Your added tutor profiles will
+                appear here.
               </p>
-
-              <button
-                type="button"
-                onClick={loadMyTutors}
-                className="mt-6 rounded-full bg-slate-900 px-6 py-3 font-semibold text-white transition hover:bg-emerald-600 dark:bg-emerald-500 dark:text-slate-950"
-              >
-                Try again
-              </button>
             </div>
           )}
 
-          {!loading &&
-            !pageError &&
-            tutors.length === 0 && (
-              <div className="rounded-3xl border border-slate-200 bg-white px-6 py-16 text-center dark:border-slate-800 dark:bg-slate-900">
-                <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400">
-                  <BookOpen size={28} />
-                </span>
+        {!loading &&
+          !pageError &&
+          tutors.length > 0 && (
+            <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[900px] text-left">
+                  <thead className="bg-slate-100 text-sm text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    <tr>
+                      <th className="px-5 py-4 font-semibold">
+                        Tutor
+                      </th>
 
-                <h3 className="mt-6 text-2xl font-bold text-slate-900 dark:text-white">
-                  No tutors added yet
-                </h3>
+                      <th className="px-5 py-4 font-semibold">
+                        Subject
+                      </th>
 
-                <p className="mx-auto mt-3 max-w-md text-slate-600 dark:text-slate-300">
-                  Add your first tutor and start
-                  building your collection.
-                </p>
+                      <th className="px-5 py-4 font-semibold">
+                        Start date
+                      </th>
 
-                <Link
-                  to="/add-tutor"
-                  className="mt-6 inline-flex items-center gap-2 rounded-full bg-emerald-600 px-6 py-3 font-semibold text-white transition hover:bg-emerald-700"
-                >
-                  <Plus size={18} />
-                  Add your first tutor
-                </Link>
-              </div>
-            )}
+                      <th className="px-5 py-4 font-semibold">
+                        Mode
+                      </th>
 
-          {!loading &&
-            !pageError &&
-            tutors.length > 0 && (
-              <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-                {tutors.map((tutor) => (
-                  <article
-                    key={tutor._id}
-                    className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900"
-                  >
-                    <div className="aspect-[4/3] overflow-hidden bg-slate-100 dark:bg-slate-800">
-                      <img
-                        src={tutor.image}
-                        alt={tutor.name}
-                        className="h-full w-full object-cover"
-                      />
-                    </div>
+                      <th className="px-5 py-4 font-semibold">
+                        Fee
+                      </th>
 
-                    <div className="p-6">
-                      <div className="flex items-start justify-between gap-4">
-                        <div>
-                          <h3 className="text-xl font-bold text-slate-900 dark:text-white">
-                            {tutor.name}
-                          </h3>
+                      <th className="px-5 py-4 font-semibold">
+                        Slots
+                      </th>
 
-                          <p className="mt-2 flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
-                            <Languages size={16} />
-                            {tutor.language}
-                          </p>
-                        </div>
+                      <th className="px-5 py-4 text-right font-semibold">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
 
-                        <p className="flex items-center font-bold text-emerald-600 dark:text-emerald-400">
-                          <DollarSign size={18} />
-                          {tutor.price}
-                        </p>
-                      </div>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {tutors.map((tutor) => {
+                      const subject =
+                        tutor.subject ||
+                        tutor.category ||
+                        tutor.language ||
+                        'General Studies';
 
-                      <div className="mt-5 flex flex-wrap gap-3 text-sm text-slate-600 dark:text-slate-300">
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 dark:bg-slate-800">
-                          <Star
-                            size={15}
-                            className="fill-amber-400 text-amber-400"
-                          />
-                          {Number(
-                            tutor.review
-                          ).toFixed(1)}
-                        </span>
+                      const fee = Number(
+                        tutor.hourlyFee ??
+                          tutor.price ??
+                          0
+                      );
 
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 dark:bg-slate-800">
-                          <Clock size={15} />
-                          {tutor.availableSlots}{' '}
-                          sessions
-                        </span>
-                      </div>
+                      const slots = Number(
+                        tutor.totalSlot ??
+                          tutor.availableSlots ??
+                          0
+                      );
 
-                      <p className="mt-5 line-clamp-3 text-sm leading-6 text-slate-600 dark:text-slate-300">
-                        {tutor.description}
-                      </p>
-
-                      <div className="mt-6 grid grid-cols-2 gap-3">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openEditModal(tutor)
-                          }
-                          className="inline-flex items-center justify-center gap-2 rounded-full border border-slate-300 px-4 py-2.5 font-semibold text-slate-700 transition hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:text-slate-200"
+                      return (
+                        <tr
+                          key={tutor._id}
+                          className="text-sm text-slate-600 dark:text-slate-300"
                         >
-                          <Pencil size={17} />
-                          Edit
-                        </button>
+                          <td className="px-5 py-4">
+                            <div className="flex items-center gap-3">
+                              <img
+                                src={tutor.image}
+                                alt={tutor.name}
+                                className="h-12 w-12 rounded-xl object-cover"
+                              />
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openDeleteModal(tutor)
-                          }
-                          className="inline-flex items-center justify-center gap-2 rounded-full border border-rose-200 px-4 py-2.5 font-semibold text-rose-600 transition hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/30"
-                        >
-                          <Trash2 size={17} />
-                          Delete
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                ))}
+                              <div>
+                                <p className="font-bold text-slate-950 dark:text-white">
+                                  {tutor.name}
+                                </p>
+
+                                <p className="mt-1 max-w-44 truncate text-xs">
+                                  {tutor.location ||
+                                    'No location'}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+
+                          <td className="px-5 py-4">
+                            {subject}
+                          </td>
+
+                          <td className="px-5 py-4">
+                            {formatDate(
+                              tutor.sessionStartDate
+                            )}
+                          </td>
+
+                          <td className="px-5 py-4">
+                            {tutor.teachingMode ||
+                              'Not selected'}
+                          </td>
+
+                          <td className="px-5 py-4 font-semibold text-slate-950 dark:text-white">
+                            ${fee.toFixed(2)}
+                          </td>
+
+                          <td className="px-5 py-4">
+                            {slots}
+                          </td>
+
+                          <td className="px-5 py-4">
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleOpenEdit(
+                                    tutor
+                                  )
+                                }
+                                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 font-semibold text-slate-700 transition hover:border-emerald-600 hover:text-emerald-700 dark:border-slate-700 dark:text-slate-200 dark:hover:border-emerald-500 dark:hover:text-emerald-400"
+                              >
+                                <Edit3 size={16} />
+                                Edit
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleOpenDelete(
+                                    tutor
+                                  )
+                                }
+                                className="inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 font-semibold text-red-600 transition hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40"
+                              >
+                                <Trash2
+                                  size={16}
+                                />
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-            )}
-        </section>
-      </div>
+            </div>
+          )}
+      </section>
 
       {editingTutor && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-sm">
-          <div className="flex min-h-full items-center justify-center">
-            <div className="w-full max-w-2xl rounded-3xl bg-white p-6 shadow-2xl sm:p-8 dark:bg-slate-900">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
-                    Edit tutor
-                  </h2>
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
+          <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-3xl bg-white shadow-2xl dark:bg-slate-900">
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-6 py-5 dark:border-slate-800 dark:bg-slate-900">
+              <div>
+                <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+                  Update profile
+                </p>
 
-                  <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-                    Update the profile information
-                    below.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={closeEditModal}
-                  disabled={saving}
-                  aria-label="Close edit form"
-                  className="rounded-full p-2 text-slate-500 transition hover:bg-slate-100 dark:hover:bg-slate-800"
-                >
-                  <X size={22} />
-                </button>
+                <h2 className="mt-1 text-2xl font-bold text-slate-950 dark:text-white">
+                  Edit tutor
+                </h2>
               </div>
 
-              {editError && (
+              <button
+                type="button"
+                onClick={handleCloseEdit}
+                disabled={saving}
+                aria-label="Close edit form"
+                className="rounded-full p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-950 disabled:opacity-50 dark:hover:bg-slate-800 dark:hover:text-white"
+              >
+                <X size={22} />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleUpdateTutor}
+              className="p-6"
+            >
+              {modalError && (
                 <div
                   role="alert"
-                  className="mt-6 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm font-medium text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/20 dark:text-rose-300"
+                  className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
                 >
-                  {editError}
+                  {modalError}
                 </div>
               )}
 
-              <form
-                onSubmit={handleUpdate}
-                className="mt-7 grid gap-5 sm:grid-cols-2"
-              >
-                <div>
-                  <label
-                    htmlFor="edit-name"
-                    className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-200"
-                  >
-                    Tutor name
-                  </label>
+              <div className="grid gap-5 md:grid-cols-2">
+                <label className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Tutor name
 
                   <input
-                    id="edit-name"
+                    type="text"
                     name="name"
-                    type="text"
+                    value={formData.name}
+                    onChange={
+                      handleInputChange
+                    }
+                    className={inputClassName}
                     required
-                    value={editForm.name}
-                    onChange={handleEditChange}
-                    className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                   />
-                </div>
+                </label>
 
-                <div>
-                  <label
-                    htmlFor="edit-language"
-                    className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-200"
-                  >
-                    Language
-                  </label>
+                <label className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Photo URL
 
                   <input
-                    id="edit-language"
-                    name="language"
-                    type="text"
-                    required
-                    value={editForm.language}
-                    onChange={handleEditChange}
-                    className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label
-                    htmlFor="edit-image"
-                    className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-200"
-                  >
-                    Profile image URL
-                  </label>
-
-                  <input
-                    id="edit-image"
-                    name="image"
                     type="url"
+                    name="image"
+                    value={formData.image}
+                    onChange={
+                      handleInputChange
+                    }
+                    className={inputClassName}
                     required
-                    value={editForm.image}
-                    onChange={handleEditChange}
-                    className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                   />
-                </div>
+                </label>
 
-                <div>
-                  <label
-                    htmlFor="edit-price"
-                    className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-200"
+                <label className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Subject or category
+
+                  <select
+                    name="subject"
+                    value={formData.subject}
+                    onChange={
+                      handleInputChange
+                    }
+                    className={inputClassName}
+                    required
                   >
-                    Session price
-                  </label>
+                    <option value="">
+                      Select a subject
+                    </option>
+
+                    {subjects.map(
+                      (subject) => (
+                        <option
+                          key={subject}
+                          value={subject}
+                        >
+                          {subject}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </label>
+
+                <label className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Available days
 
                   <input
-                    id="edit-price"
-                    name="price"
+                    type="text"
+                    name="availableDays"
+                    value={
+                      formData.availableDays
+                    }
+                    onChange={
+                      handleInputChange
+                    }
+                    className={inputClassName}
+                    required
+                  />
+                </label>
+
+                <label className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Available time slot
+
+                  <input
+                    type="text"
+                    name="availableTimeSlot"
+                    value={
+                      formData.availableTimeSlot
+                    }
+                    onChange={
+                      handleInputChange
+                    }
+                    className={inputClassName}
+                    required
+                  />
+                </label>
+
+                <label className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Hourly fee
+
+                  <input
                     type="number"
+                    name="hourlyFee"
+                    value={formData.hourlyFee}
+                    onChange={
+                      handleInputChange
+                    }
+                    className={inputClassName}
                     min="1"
                     step="0.01"
                     required
-                    value={editForm.price}
-                    onChange={handleEditChange}
-                    className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                   />
-                </div>
+                </label>
 
-                <div>
-                  <label
-                    htmlFor="edit-review"
-                    className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-200"
-                  >
-                    Rating
-                  </label>
+                <label className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Total slots
 
                   <input
-                    id="edit-review"
-                    name="review"
                     type="number"
-                    min="0"
-                    max="5"
-                    step="0.1"
-                    required
-                    value={editForm.review}
-                    onChange={handleEditChange}
-                    className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label
-                    htmlFor="edit-slots"
-                    className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-200"
-                  >
-                    Available sessions
-                  </label>
-
-                  <input
-                    id="edit-slots"
-                    name="availableSlots"
-                    type="number"
+                    name="totalSlot"
+                    value={formData.totalSlot}
+                    onChange={
+                      handleInputChange
+                    }
+                    className={inputClassName}
                     min="0"
                     step="1"
                     required
-                    value={editForm.availableSlots}
-                    onChange={handleEditChange}
-                    className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                   />
-                </div>
+                </label>
 
-                <div className="sm:col-span-2">
-                  <label
-                    htmlFor="edit-description"
-                    className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-200"
+                <label className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Session start date
+
+                  <input
+                    type="date"
+                    name="sessionStartDate"
+                    value={
+                      formData.sessionStartDate
+                    }
+                    onChange={
+                      handleInputChange
+                    }
+                    className={inputClassName}
+                    required
+                  />
+                </label>
+
+                <label className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Location
+
+                  <input
+                    type="text"
+                    name="location"
+                    value={formData.location}
+                    onChange={
+                      handleInputChange
+                    }
+                    className={inputClassName}
+                    required
+                  />
+                </label>
+
+                <label className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Teaching mode
+
+                  <select
+                    name="teachingMode"
+                    value={
+                      formData.teachingMode
+                    }
+                    onChange={
+                      handleInputChange
+                    }
+                    className={inputClassName}
+                    required
                   >
-                    About the tutor
-                  </label>
+                    <option value="">
+                      Select a teaching mode
+                    </option>
+
+                    {teachingModes.map(
+                      (mode) => (
+                        <option
+                          key={mode}
+                          value={mode}
+                        >
+                          {mode}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </label>
+
+                <label className="text-sm font-semibold text-slate-700 dark:text-slate-200 md:col-span-2">
+                  Institution and experience
 
                   <textarea
-                    id="edit-description"
-                    name="description"
-                    rows="5"
+                    name="institutionExperience"
+                    value={
+                      formData.institutionExperience
+                    }
+                    onChange={
+                      handleInputChange
+                    }
+                    className={`${inputClassName} min-h-32 resize-y`}
                     required
-                    minLength="20"
-                    value={editForm.description}
-                    onChange={handleEditChange}
-                    className="w-full resize-none rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                   />
-                </div>
+                </label>
+              </div>
 
-                <div className="flex flex-col-reverse gap-3 sm:col-span-2 sm:flex-row sm:justify-end">
-                  <button
-                    type="button"
-                    onClick={closeEditModal}
-                    disabled={saving}
-                    className="rounded-full border border-slate-300 px-6 py-3 font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
-                  >
-                    Cancel
-                  </button>
+              <div className="mt-8 flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={handleCloseEdit}
+                  disabled={saving}
+                  className="rounded-xl border border-slate-300 px-5 py-3 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
 
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="inline-flex items-center justify-center gap-2 rounded-full bg-emerald-600 px-6 py-3 font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
-                  >
-                    {saving ? (
-                      <>
-                        <LoaderCircle
-                          size={18}
-                          className="animate-spin"
-                        />
-                        Saving
-                      </>
-                    ) : (
-                      <>
-                        <Save size={18} />
-                        Save changes
-                      </>
-                    )}
-                  </button>
-                </div>
-              </form>
-            </div>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex min-w-36 items-center justify-center rounded-xl bg-emerald-700 px-5 py-3 font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                >
+                  {saving
+                    ? 'Saving...'
+                    : 'Save changes'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
 
       {deletingTutor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl bg-white p-7 shadow-2xl dark:bg-slate-900">
-            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-rose-100 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400">
-              <AlertTriangle size={26} />
-            </span>
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl dark:bg-slate-900">
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-red-600 dark:bg-red-950 dark:text-red-400">
+                <Trash2 size={22} />
+              </div>
 
-            <h2 className="mt-6 text-2xl font-bold text-slate-900 dark:text-white">
-              Delete this tutor?
+              <button
+                type="button"
+                onClick={handleCloseDelete}
+                disabled={deleting}
+                aria-label="Close delete confirmation"
+                className="rounded-full p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-950 dark:hover:bg-slate-800 dark:hover:text-white"
+              >
+                <X size={21} />
+              </button>
+            </div>
+
+            <h2 className="mt-5 text-2xl font-bold text-slate-950 dark:text-white">
+              Delete tutor?
             </h2>
 
             <p className="mt-3 leading-7 text-slate-600 dark:text-slate-300">
-              {deletingTutor.name} will be removed
-              permanently. This action cannot be
-              undone.
+              Are you sure you want to remove{' '}
+              <span className="font-semibold text-slate-950 dark:text-white">
+                {deletingTutor.name}
+              </span>
+              ? This action cannot be undone.
             </p>
 
-            {deleteError && (
+            {modalError && (
               <div
                 role="alert"
-                className="mt-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/20 dark:text-rose-300"
+                className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
               >
-                {deleteError}
+                {modalError}
               </div>
             )}
 
-            <div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <div className="mt-7 flex justify-end gap-3">
               <button
                 type="button"
-                onClick={closeDeleteModal}
+                onClick={handleCloseDelete}
                 disabled={deleting}
-                className="rounded-full border border-slate-300 px-6 py-3 font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
+                className="rounded-xl border border-slate-300 px-5 py-3 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 Keep tutor
               </button>
 
               <button
                 type="button"
-                onClick={handleDelete}
+                onClick={handleDeleteTutor}
                 disabled={deleting}
-                className="inline-flex items-center justify-center gap-2 rounded-full bg-rose-600 px-6 py-3 font-semibold text-white transition hover:bg-rose-700 disabled:opacity-60"
+                className="inline-flex min-w-32 items-center justify-center rounded-xl bg-red-600 px-5 py-3 font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {deleting ? (
-                  <>
-                    <LoaderCircle
-                      size={18}
-                      className="animate-spin"
-                    />
-                    Deleting
-                  </>
-                ) : (
-                  <>
-                    <Trash2 size={18} />
-                    Delete tutor
-                  </>
-                )}
+                {deleting
+                  ? 'Deleting...'
+                  : 'Delete tutor'}
               </button>
             </div>
           </div>
@@ -886,6 +1005,6 @@ const MyTutors = () => {
       )}
     </main>
   );
-};
+}
 
 export default MyTutors;
