@@ -1,16 +1,17 @@
-# React + Vite
+# MediQueue
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+MediQueue is a simple and user-friendly platform where learners can discover tutors, explore their profiles, and book sessions based on availability. It keeps the entire process clear and organized for both learners and tutors.
 
-Currently, two official plugins are available:
+## Live Website
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+[Visit MediQueue](https://mediqora.vercel.app)
 
-## React Compiler
+## Key Features
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+- Browse a collection of tutors with their language, pricing, ratings, descriptions, and available slots.
+- Search for tutors by name and refine the results using date and sorting options.
+- Create an account or sign in securely using email and Google authentication.
+- Book an available session with a tutor and receive clear booking confirmation.
+- View and manage all booked sessions from a dedicated personal page.
+- Add, update, and remove tutor profiles through protected account-based pages.
+- Enjoy a responsive and accessible experience across desktop, tablet, and mobile devices.
