@@ -3,6 +3,7 @@ import RootLayout from '../layouts/RootLayout';
 import AddTutor from '../pages/AddTutor/AddTutor';
 import Home from '../pages/Home/Home';
 import Login from '../pages/Login/Login';
+import MyBookedSessions from '../pages/MyBookedSessions/MyBookedSessions';
 import MyTutors from '../pages/MyTutors/MyTutors';
 import Register from '../pages/Register/Register';
 import TutorDetails from '../pages/TutorDetails/TutorDetails';
@@ -43,6 +44,14 @@ const router = createBrowserRouter([
         element: (
           <PrivateRoute>
             <MyTutors />
+          </PrivateRoute>
+        ),
+      },
+      {
+        path: 'my-booked-sessions',
+        element: (
+          <PrivateRoute>
+            <MyBookedSessions />
           </PrivateRoute>
         ),
       },
